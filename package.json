@@ -1,0 +1,51 @@
+{
+  "name": "@etrnex-studio/jsonui-engine",
+  "version": "0.2.0-beta",
+  "description": "离线 Bedrock JSON UI 引擎：JSONC 树与 Span 改写、布局、2x 光栅与场景快照",
+  "author": "wuming233qwq <wuming233qwq@163.com>",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/etrnex-studio/JSONUI-Engine-PKG.git"
+  },
+  "homepage": "https://github.com/etrnex-studio/JSONUI-Engine-PKG#readme",
+  "bugs": {
+    "url": "https://github.com/etrnex-studio/JSONUI-Engine-PKG/issues"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsdown src/index.ts --format esm --dts --clean --out-dir dist",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --passWithNoTests",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "pnpm format:check && pnpm typecheck && pnpm build && pnpm test"
+  },
+  "dependencies": {
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pngjs": "^6.0.5",
+    "prettier": "^3.10.1",
+    "tsdown": "^0.15.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.1"
+  }
+}

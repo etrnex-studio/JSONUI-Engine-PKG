@@ -1,13 +1,24 @@
 /** 模拟基岩版/MODPC 资源包叠层加载器：统一管理 UI、纹理、九宫格 sidecar、字体与本地化的查找优先级。 */
-import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { existsSync, readdirSync, statSync } from 'node:fs'
+import { basename, dirname, extname, join, resolve } from 'node:path'
+import { isRealPathInside } from '../core/safe-path'
+import { discoverDefaultBasePacks } from './discovery'
 
 export interface ResourcePackStackInput {
+  /** 当前正在编辑或优先覆写的资源包根目录（优先级最高）。 */
   readonly activePackRoot?: string
+  /** 同项目内的其他资源包根目录（低→高顺序，优先级低于 activePackRoot）。 */
   readonly projectPackRoots?: readonly string[]
+  /** 显式传入的基座资源包根目录列表（低→高顺序，例如原版 vanilla / 扩展基座包）。 */
+  readonly basePackRoots?: readonly string[]
+  /** 显式传入的游戏数据目录列表（包含 `resource_packs/` 与 `fonts/`，如客户端 `data/`）。 */
+  readonly gameDataDirs?: readonly string[]
+  /** 单个基座 UI 目录或其所属资源包根目录。 */
   readonly baseUiDir?: string
+  /** 游戏客户端安装根目录的便捷别名（自动探测其 `data/` 与 `Game/data/`）。 */
   readonly devPackPath?: string | null
+  /** 未显式提供任何基座包时，是否自动探测本机环境变量与缓存目录（默认 false，保持纯确定性）。 */
+  readonly discoverDefaultBasePacks?: boolean
 }
 
 const isDir = (dir: string): boolean => {
@@ -21,20 +32,6 @@ const isDir = (dir: string): boolean => {
 const isFile = (file: string): boolean => {
   try {
     return statSync(file).isFile()
-  } catch {
-    return false
-  }
-}
-
-const normalizeFsPath = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p)
-
-/** 校验目标文件的真实路径（解析符号链接后）严格位于根目录之内。 */
-export function isRealPathInside(root: string, candidate: string): boolean {
-  try {
-    const realRoot = normalizeFsPath(realpathSync(root))
-    const realCandidate = normalizeFsPath(realpathSync(candidate))
-    const rel = relative(realRoot, realCandidate)
-    return rel !== '' && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`)
   } catch {
     return false
   }
@@ -75,10 +72,13 @@ function packRank(name: string): number | null {
 
 function discoverDataDirs(input: ResourcePackStackInput): string[] {
   const dirs: string[] = []
+  for (const dataDir of input.gameDataDirs ?? []) {
+    if (dataDir) dirs.push(dataDir)
+  }
   if (input.devPackPath) {
     dirs.push(join(input.devPackPath, 'data'), join(input.devPackPath, 'Game', 'data'))
   }
-  const explicit = input.baseUiDir || process.env['JSONUI_BASE_UI']
+  const explicit = input.baseUiDir
   if (explicit && existsSync(explicit)) {
     const asPack = basename(explicit) === 'ui' ? dirname(explicit) : explicit
     if (basename(dirname(asPack)) === 'resource_packs') dirs.push(dirname(dirname(asPack)))
@@ -110,14 +110,6 @@ function collectExplicitBasePack(explicit?: string): string[] {
   const packRoot = basename(explicit) === 'ui' ? dirname(explicit) : explicit
   if (basename(dirname(packRoot)) === 'resource_packs') return []
   return [resolve(packRoot)]
-}
-
-function collectFallbackSamplePacks(): string[] {
-  const candidates = [
-    process.env['BEDROCK_SAMPLES'] ? join(process.env['BEDROCK_SAMPLES'], 'resource_pack') : '',
-    join(homedir(), '.cache', 'bedrock-samples', 'resource_pack')
-  ]
-  return candidates.filter((c) => Boolean(c) && isDir(c)).map((c) => resolve(c))
 }
 
 function dedupeExisting(roots: readonly string[]): string[] {
@@ -165,7 +157,7 @@ export class ResourcePackStack {
   readonly overlayRoots: readonly string[]
   /** 仅包含游戏基座包的低到高序列，供引擎缓存只读基座索引。 */
   readonly baseOrderedRoots: readonly string[]
-  /** MODPC 内置字体目录（data/fonts 或 Game/data/fonts）。 */
+  /** 客户端内置字体目录（data/fonts 或 Game/data/fonts）。 */
   readonly builtinFontsDir: string | null
   readonly cacheKey: string
   readonly baseCacheKey: string
@@ -233,11 +225,13 @@ export class ResourcePackStack {
 export function createResourcePackStack(input: ResourcePackStackInput): ResourcePackStack {
   const dataDirs = discoverDataDirs(input)
   const modpcPacks = collectModpcResourcePacks(dataDirs)
-  const explicitBase = collectExplicitBasePack(input.baseUiDir || process.env['JSONUI_BASE_UI'])
+  const explicitBase = [...(input.basePackRoots ?? []), ...collectExplicitBasePack(input.baseUiDir)]
   const baseOrderedRoots =
     modpcPacks.length > 0 || explicitBase.length > 0
       ? [...modpcPacks, ...explicitBase]
-      : collectFallbackSamplePacks()
+      : input.discoverDefaultBasePacks
+        ? discoverDefaultBasePacks()
+        : []
 
   const active = input.activePackRoot ? resolve(input.activePackRoot) : null
   const extraProjects = (input.projectPackRoots ?? [])

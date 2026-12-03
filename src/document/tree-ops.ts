@@ -1,7 +1,5 @@
 /** JSON UI 文档树类型推断、节点定位、modifications 读写与基类画布规则。 */
-import { toControlKind } from '../renderer/layout-math'
-import { isBaseScreenRefName } from '../templates/template-origin'
-import type { ControlKind, JsonUiRecord } from '../types'
+import { isBaseScreenRefName, toControlKind, type ControlKind, type JsonUiRecord } from '../core'
 import {
   blockEnd,
   formatIndentedJson,
@@ -14,7 +12,7 @@ import {
   scanObjectProperties,
   skipTrivia,
   splitControlKey
-} from './jsonc'
+} from '../core/jsonc'
 
 export function isBaseScreenExtends(extendsRef: string): boolean {
   return isBaseScreenRefName(extendsRef)

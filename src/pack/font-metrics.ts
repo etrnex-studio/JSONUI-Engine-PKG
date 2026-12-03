@@ -1,9 +1,10 @@
 /** 统一字库度量与基岩版回退引擎：解析 font_metadata、扫描位图字宽、处理整段 Unicode 回退与多行折行度量。 */
 import { existsSync, readFileSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
-import { parseJsonc } from '../document/jsonc'
-import { Raster } from '../renderer/raster'
-import { isRealPathInside, type ResourcePackStack } from './resource-pack-stack'
+import { parseJsonc } from '../core'
+import { isRealPathInside } from '../core/safe-path'
+import { Raster } from '../raster'
+import type { ResourcePackStack } from './resource-pack-stack'
 import { loadTtfMetrics, type TtfMetrics } from './ttf-metrics'
 
 const BASE_GLYPH_HEIGHT = 8

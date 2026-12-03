@@ -1,8 +1,7 @@
 /** JSON UI 模板索引与继承展开：支持 _ui_defs、分层 $variables 作用域、property_bag 继承与 modifications。 */
 import { basename, join } from 'node:path'
-import { isForbiddenKey, isRecord, splitControlKey } from '../document/jsonc'
-import { isRealPathInside } from '../pack/resource-pack-stack'
-import type { JsonUiRecord } from '../types'
+import { isForbiddenKey, isRecord, splitControlKey, type JsonUiRecord } from '../core'
+import { isRealPathInside } from '../core/safe-path'
 import { evalCondition } from './expression'
 import {
   applyArrayModifications,

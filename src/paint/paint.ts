@@ -1,11 +1,10 @@
 /** JSON UI 绘制管线：2x 图像贴图合成、clip_ratio 裁剪、image fill 诊断与矢量文字采集。 */
-import { MAX_TILES } from '../pack/texture-layout'
-import type { JsonUiRecord, SceneDiagnostic, SceneDrawOp, SceneLabelDraw } from '../types'
-import { resolveColor } from './layout-math'
-import { MAX_RASTER_DIM, MAX_RASTER_PIXELS, roundEven, type Raster, type RectBox } from './raster'
-import { evalControlBindings } from './renderer-bindings'
-import { appendLabelOp, type LayoutContext, type LayoutOp } from './renderer-labels'
-import { buildGradientDrawOp, paintNativeWidgetOp } from './renderer-widgets'
+import type { JsonUiRecord, SceneDiagnostic, SceneDrawOp, SceneLabelDraw } from '../core'
+import { evalControlBindings, resolveColor, type LayoutContext, type LayoutOp } from '../layout'
+import { MAX_TILES } from '../pack'
+import { MAX_RASTER_DIM, MAX_RASTER_PIXELS, roundEven, type Raster, type RectBox } from '../raster'
+import { appendLabelOp } from './labels'
+import { buildGradientDrawOp, paintNativeWidgetOp } from './widgets'
 
 export const RENDER_SCALE = 2
 

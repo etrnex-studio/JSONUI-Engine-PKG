@@ -1,6 +1,11 @@
 /** 模板来源元数据、继承链合并与数组 modifications 辅助。 */
-import { isForbiddenKey, isRecord, splitControlKey } from '../document/jsonc'
-import type { JsonUiRecord } from '../types'
+import {
+  isBaseScreenRefName,
+  isForbiddenKey,
+  isRecord,
+  splitControlKey,
+  type JsonUiRecord
+} from '../core'
 
 const MAX_CLONE_DEPTH = 64
 const MAX_ARRAY_LEN = 2048
@@ -278,20 +283,6 @@ export function resolveTypeFromLookup(
     cur = entry.base
   }
   return null
-}
-
-const KNOWN_BASE_SCREEN_REFS = new Set([
-  'common.base_screen',
-  'common.inventory_screen_common',
-  'common.inventory_screen',
-  'common.fullscreen_modal_screen'
-])
-
-export function isBaseScreenRefName(ref: string): boolean {
-  const lower = ref.trim().toLowerCase()
-  return (
-    lower === 'base_screen' || lower.endsWith('.base_screen') || KNOWN_BASE_SCREEN_REFS.has(lower)
-  )
 }
 
 export function inheritsBaseScreenFromLookup(

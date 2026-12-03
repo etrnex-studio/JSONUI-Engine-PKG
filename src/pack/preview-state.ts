@@ -1,8 +1,13 @@
 /** 离线预览预设、preview_state.json 场景合并与 .lang 本地化查表。 */
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { isForbiddenKey, isRecord, parseJsonc } from '../document/jsonc'
-import type { JsonUiRecord } from '../types'
+import {
+  isForbiddenKey,
+  isRecord,
+  parseJsonc,
+  type JsonUiRecord,
+  type PreviewPreset
+} from '../core'
 
 export interface PreviewStateData {
   readonly variables: JsonUiRecord
@@ -27,10 +32,53 @@ interface FixtureCacheEntry {
   readonly root: JsonUiRecord | null
 }
 
-const fixtureCache = new Map<string, FixtureCacheEntry>()
+export interface LoadPreviewStateOptions {
+  readonly packRoot?: string
+  readonly ref: string
+  readonly preset?: PreviewPreset
+  readonly safezoneInsets?: readonly [number, number]
+  readonly scenario?: string
+}
 
-export function clearPreviewStateCache(): void {
-  fixtureCache.clear()
+/** 实例级 preview_state.json 缓存仓库，避免多宿主实例共享进程级可变状态。 */
+export class PreviewStateStore {
+  private readonly fixtureCache = new Map<string, FixtureCacheEntry>()
+  private readonly maxEntries: number
+
+  constructor(maxEntries = MAX_FIXTURE_CACHE) {
+    this.maxEntries = Math.max(1, Math.trunc(maxEntries))
+  }
+
+  clear(): void {
+    this.fixtureCache.clear()
+  }
+
+  readFixtureRoot(file: string): JsonUiRecord | null {
+    try {
+      const st = statSync(file)
+      if (!st.isFile() || st.size > MAX_PREVIEW_STATE_BYTES) return null
+      const cached = this.fixtureCache.get(file)
+      if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+        return cached.root
+      }
+      const raw = parseJsonc(readFileSync(file, 'utf8'))
+      const root = isRecord(raw) ? raw : null
+      this.fixtureCache.delete(file)
+      this.fixtureCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, root })
+      while (this.fixtureCache.size > this.maxEntries) {
+        const oldest = this.fixtureCache.keys().next().value
+        if (oldest === undefined) break
+        this.fixtureCache.delete(oldest)
+      }
+      return root
+    } catch {
+      return null
+    }
+  }
+
+  load(options: LoadPreviewStateOptions): PreviewStateData {
+    return buildPreviewState(options, (file) => this.readFixtureRoot(file))
+  }
 }
 
 const DESKTOP_VARIABLES: JsonUiRecord = {
@@ -156,31 +204,24 @@ function presetDefaults(
   }
 }
 
-function readFixtureRoot(file: string): JsonUiRecord | null {
+function readFixtureRootUncached(file: string): JsonUiRecord | null {
   try {
     const st = statSync(file)
     if (!st.isFile() || st.size > MAX_PREVIEW_STATE_BYTES) return null
-    const cached = fixtureCache.get(file)
-    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
-      return cached.root
-    }
     const raw = parseJsonc(readFileSync(file, 'utf8'))
-    const root = isRecord(raw) ? raw : null
-    fixtureCache.delete(file)
-    fixtureCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, root })
-    if (fixtureCache.size > MAX_FIXTURE_CACHE) {
-      const oldest = fixtureCache.keys().next().value
-      if (oldest !== undefined) fixtureCache.delete(oldest)
-    }
-    return root
+    return isRecord(raw) ? raw : null
   } catch {
     return null
   }
 }
 
-function readFixture(packRoot: string | undefined, ref: string): JsonUiRecord | null {
+function readFixture(
+  packRoot: string | undefined,
+  ref: string,
+  readRoot: (file: string) => JsonUiRecord | null
+): JsonUiRecord | null {
   if (!packRoot || isForbiddenKey(ref)) return null
-  const root = readFixtureRoot(join(packRoot, 'preview_state.json'))
+  const root = readRoot(join(packRoot, 'preview_state.json'))
   return root && Object.hasOwn(root, ref) && isRecord(root[ref])
     ? (root[ref] as JsonUiRecord)
     : null
@@ -198,20 +239,17 @@ function mergeLayer(layer: JsonUiRecord, target: MutablePreviewTarget): void {
   }
 }
 
-export function loadPreviewState(options: {
-  readonly packRoot?: string
-  readonly ref: string
-  readonly preset?: '' | 'desktop' | 'mobile' | 'mobile_safezone'
-  readonly safezoneInsets?: readonly [number, number]
-  readonly scenario?: string
-}): PreviewStateData {
+function buildPreviewState(
+  options: LoadPreviewStateOptions,
+  readRoot: (file: string) => JsonUiRecord | null
+): PreviewStateData {
   const defaults = presetDefaults(options.preset, options.safezoneInsets)
   const target: MutablePreviewTarget = {
     variables: defaults.variables,
     bindings: defaults.bindings,
     controls: Object.create(null) as Record<string, JsonUiRecord>
   }
-  const fixture = readFixture(options.packRoot, options.ref)
+  const fixture = readFixture(options.packRoot, options.ref, readRoot)
   if (!fixture) return { ...target, scenarios: [] }
   mergeLayer(fixture, target)
   const scenariosObj = isRecord(fixture['scenarios']) ? (fixture['scenarios'] as JsonUiRecord) : {}
@@ -225,6 +263,10 @@ export function loadPreviewState(options: {
     if (isRecord(chosenLayer)) mergeLayer(chosenLayer, target)
   }
   return { ...target, scenarios }
+}
+
+export function loadPreviewState(options: LoadPreviewStateOptions): PreviewStateData {
+  return buildPreviewState(options, readFixtureRootUncached)
 }
 
 function parseLangFile(file: string, table: Record<string, string>): void {

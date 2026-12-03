@@ -1,5 +1,5 @@
 /** 原生控件库默认模板定义：优先继承原版 common/common_* 模板并使用 MODPC 原版贴图路径。 */
-import type { ControlKind, JsonUiRecord } from '../types'
+import type { ControlKind, JsonUiRecord } from '../core'
 
 const BASE_ANCHOR = {
   offset: [8, 8],

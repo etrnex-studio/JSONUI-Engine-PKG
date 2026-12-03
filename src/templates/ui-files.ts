@@ -1,9 +1,8 @@
 /** UI 目录文件安全扫描与作用域变量采集：校验路径 containment、深度与单文件上限。 */
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { isForbiddenKey, isRecord, parseJsonc } from '../document/jsonc'
-import { isRealPathInside } from '../pack/resource-pack-stack'
-import type { JsonUiRecord } from '../types'
+import { isForbiddenKey, isRecord, parseJsonc, type JsonUiRecord } from '../core'
+import { isRealPathInside } from '../core/safe-path'
 import { evalCondition } from './expression'
 import { toVarList } from './template-origin'
 

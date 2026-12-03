@@ -1,24 +1,66 @@
-/** 常驻离线渲染宿主：基于统一 ResourcePackStack 分层缓存只读基座 UI、项目模板与纹理库。 */
+/** 常驻离线渲染宿主：基于统一 ResourcePackStack 分层缓存只读基座 UI、项目模板、纹理、字体与预览状态。 */
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
-import { parseDocumentTree } from '../document/document-tree'
-import { isRecord, parseJsonc } from '../document/jsonc'
-import { FontMetricsStore } from '../pack/font-metrics'
-import { clearPreviewStateCache, loadLangTable, loadPreviewState } from '../pack/preview-state'
-import { createResourcePackStack, type ResourcePackStack } from '../pack/resource-pack-stack'
-import { TextureStore } from '../pack/textures'
-import { qualifyBase, UiIndex } from '../templates'
-import type {
-  ControlKind,
-  EditableNode,
-  JsonUiRecord,
-  RenderSceneOptions,
-  RenderSceneResult
-} from '../types'
-import { toControlKind } from './layout-math'
+import {
+  isRecord,
+  parseJsonc,
+  toControlKind,
+  type ControlKind,
+  type DirtyDocOverlay,
+  type EditableNode,
+  type JsonUiRecord,
+  type PreviewPreset,
+  type RenderSceneResult
+} from './core'
+import { parseDocumentTree } from './document'
+import {
+  createResourcePackStack,
+  FontMetricsStore,
+  loadLangTable,
+  PreviewStateStore,
+  TextureStore,
+  type ResourcePackStack
+} from './pack'
+import { RENDER_SCALE, renderResolvedScene } from './paint'
 import { MAX_RASTER_DIM } from './raster'
-import { renderResolvedScene } from './renderer'
-import { RENDER_SCALE } from './renderer-paint'
+import { qualifyBase, UiIndex } from './templates'
+
+export interface RenderSceneOptions {
+  readonly sourceText: string
+  readonly filePath: string
+  /** 可选：直接传入已构造好的 ResourcePackStack（优先级高于下方路径字段）。 */
+  readonly stack?: ResourcePackStack
+  readonly packRoot?: string
+  readonly projectPackRoots?: readonly string[]
+  readonly basePackRoots?: readonly string[]
+  readonly gameDataDirs?: readonly string[]
+  readonly baseUiDir?: string
+  readonly devPackPath?: string | null
+  readonly discoverDefaultBasePacks?: boolean
+  readonly ref?: string
+  readonly width?: number
+  readonly height?: number
+  readonly preset?: PreviewPreset
+  readonly safezoneInsets?: readonly [number, number]
+  readonly scenario?: string
+  readonly dirtyDocs?: readonly DirtyDocOverlay[]
+  readonly includeHeadlessLabels?: boolean
+  readonly isolateNodePath?: string
+  readonly skipRaster?: boolean
+}
+
+export interface JsonUiEngineHostOptions {
+  /** 允许同时缓存的资源包栈数量上限（默认 4，避免多项目切换时反复冷启动）。 */
+  readonly maxCachedStacks?: number
+  /** preview_state.json 实例级缓存条目上限（默认 16）。 */
+  readonly maxPreviewFixtures?: number
+}
+
+export interface JsonUiEngineHost {
+  renderScene(options: RenderSceneOptions): RenderSceneResult
+  invalidatePack(packRoot?: string): void
+  dispose(): void
+}
 
 interface BaseCache {
   readonly key: string
@@ -36,6 +78,8 @@ interface ParsedSourceCache {
 }
 
 interface HostState {
+  readonly maxCachedStacks: number
+  readonly previewStore: PreviewStateStore
   baseCache: BaseCache | null
   lastDoc: ParsedSourceCache | null
   readonly stackCaches: Map<string, ResourcePackStack>
@@ -45,7 +89,7 @@ interface HostState {
   readonly langCaches: Map<string, Record<string, string>>
 }
 
-const MAX_STACK_CACHES = 1
+const DEFAULT_MAX_STACK_CACHES = 4
 const MAX_LOGICAL_DIM = Math.floor(MAX_RASTER_DIM / RENDER_SCALE)
 
 function normalizeRootPath(p: string): string {
@@ -53,19 +97,22 @@ function normalizeRootPath(p: string): string {
   return process.platform === 'win32' ? abs.toLowerCase() : abs
 }
 
-function putBounded<T>(map: Map<string, T>, key: string, value: T): void {
+function touchGet<T>(map: Map<string, T>, key: string): T | undefined {
+  const value = map.get(key)
+  if (value === undefined) return undefined
+  map.delete(key)
+  map.set(key, value)
+  return value
+}
+
+function putBounded<T>(map: Map<string, T>, key: string, value: T, limit: number): void {
   if (map.has(key)) map.delete(key)
   map.set(key, value)
-  while (map.size > MAX_STACK_CACHES) {
+  while (map.size > limit) {
     const oldest = map.keys().next().value
     if (oldest === undefined) break
     map.delete(oldest)
   }
-}
-
-export interface JsonUiEngineHost {
-  renderScene(options: RenderSceneOptions): RenderSceneResult
-  invalidatePack(packRoot?: string): void
 }
 
 function pickRef(explicit: string | undefined, refs: readonly string[]): string {
@@ -81,21 +128,28 @@ function pickRef(explicit: string | undefined, refs: readonly string[]): string 
 }
 
 function getStack(state: HostState, options: RenderSceneOptions): ResourcePackStack {
+  if (options.stack) return options.stack
   const key = [
     options.packRoot ?? '',
     (options.projectPackRoots ?? []).join(','),
+    (options.basePackRoots ?? []).join(','),
+    (options.gameDataDirs ?? []).join(','),
     options.baseUiDir ?? '',
-    options.devPackPath ?? ''
+    options.devPackPath ?? '',
+    options.discoverDefaultBasePacks ? '1' : '0'
   ].join('|')
-  const cached = state.stackCaches.get(key)
+  const cached = touchGet(state.stackCaches, key)
   if (cached) return cached
   const stack = createResourcePackStack({
     activePackRoot: options.packRoot,
     projectPackRoots: options.projectPackRoots,
+    basePackRoots: options.basePackRoots,
+    gameDataDirs: options.gameDataDirs,
     baseUiDir: options.baseUiDir,
-    devPackPath: options.devPackPath
+    devPackPath: options.devPackPath,
+    discoverDefaultBasePacks: options.discoverDefaultBasePacks
   })
-  putBounded(state.stackCaches, key, stack)
+  putBounded(state.stackCaches, key, stack, state.maxCachedStacks)
   return stack
 }
 
@@ -114,41 +168,41 @@ function getBaseCache(state: HostState, stack: ResourcePackStack): BaseCache {
 function getPackIndex(state: HostState, base: BaseCache, stack: ResourcePackStack): UiIndex {
   const projectRoots = stack.orderedRoots.filter((r) => !stack.baseOrderedRoots.includes(r))
   if (projectRoots.length === 0) return base.index.createOverlay()
-  let cached = state.packIndexCaches.get(stack.cacheKey)
+  let cached = touchGet(state.packIndexCaches, stack.cacheKey)
   if (!cached) {
     cached = base.index.createOverlay()
     for (const uiDir of stack.uiDirectories(projectRoots)) {
       cached.loadDirectory(uiDir, true)
     }
-    putBounded(state.packIndexCaches, stack.cacheKey, cached)
+    putBounded(state.packIndexCaches, stack.cacheKey, cached, state.maxCachedStacks)
   }
   return cached.createOverlay()
 }
 
 function getTextures(state: HostState, stack: ResourcePackStack): TextureStore {
-  const cached = state.textureCaches.get(stack.cacheKey)
+  const cached = touchGet(state.textureCaches, stack.cacheKey)
   if (cached) {
     cached.missing.clear()
     return cached
   }
   const store = new TextureStore(stack)
-  putBounded(state.textureCaches, stack.cacheKey, store)
+  putBounded(state.textureCaches, stack.cacheKey, store, state.maxCachedStacks)
   return store
 }
 
 function getFonts(state: HostState, stack: ResourcePackStack): FontMetricsStore {
-  const cached = state.fontCaches.get(stack.cacheKey)
+  const cached = touchGet(state.fontCaches, stack.cacheKey)
   if (cached) return cached
   const store = new FontMetricsStore(stack)
-  putBounded(state.fontCaches, stack.cacheKey, store)
+  putBounded(state.fontCaches, stack.cacheKey, store, state.maxCachedStacks)
   return store
 }
 
 function getLang(state: HostState, stack: ResourcePackStack): Record<string, string> {
-  const cached = state.langCaches.get(stack.cacheKey)
+  const cached = touchGet(state.langCaches, stack.cacheKey)
   if (cached) return cached
   const table = loadLangTable(stack.overlayRoots)
-  putBounded(state.langCaches, stack.cacheKey, table)
+  putBounded(state.langCaches, stack.cacheKey, table, state.maxCachedStacks)
   return table
 }
 
@@ -316,8 +370,8 @@ function renderWithHost(state: HostState, options: RenderSceneOptions): RenderSc
   const ref = pickIsolateRef(isolateNodePath, options.ref, doc)
   if (!ref) return emptySceneResult(doc, { width, height, skipRaster: options.skipRaster })
   doc.index.problems.length = 0
-  const preview = loadPreviewState({
-    packRoot: options.packRoot,
+  const preview = state.previewStore.load({
+    packRoot: options.packRoot ?? options.stack?.overlayRoots[0],
     ref,
     preset: options.preset ?? 'desktop',
     safezoneInsets: options.safezoneInsets,
@@ -347,7 +401,7 @@ function cacheKeyMatchesRoot(cacheKey: string, targetRoot: string): boolean {
 
 function clearPackCache(state: HostState, packRoot?: string): void {
   state.lastDoc = null
-  clearPreviewStateCache()
+  state.previewStore.clear()
   if (!packRoot) {
     state.baseCache = null
     state.stackCaches.clear()
@@ -378,8 +432,14 @@ function clearPackCache(state: HostState, packRoot?: string): void {
   }
 }
 
-export function createJsonUiEngineHost(): JsonUiEngineHost {
+export function createJsonUiEngineHost(options: JsonUiEngineHostOptions = {}): JsonUiEngineHost {
+  const maxCachedStacks = Math.max(
+    1,
+    Math.trunc(options.maxCachedStacks ?? DEFAULT_MAX_STACK_CACHES)
+  )
   const state: HostState = {
+    maxCachedStacks,
+    previewStore: new PreviewStateStore(options.maxPreviewFixtures),
     baseCache: null,
     lastDoc: null,
     stackCaches: new Map(),
@@ -389,7 +449,8 @@ export function createJsonUiEngineHost(): JsonUiEngineHost {
     langCaches: new Map()
   }
   return {
-    renderScene: (options) => renderWithHost(state, options),
-    invalidatePack: (packRoot) => clearPackCache(state, packRoot)
+    renderScene: (renderOptions) => renderWithHost(state, renderOptions),
+    invalidatePack: (packRoot) => clearPackCache(state, packRoot),
+    dispose: () => clearPackCache(state)
   }
 }

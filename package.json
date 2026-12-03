@@ -40,16 +40,21 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./document": {
+      "types": "./dist/document.d.ts",
+      "import": "./dist/document.js"
     }
   },
   "scripts": {
-    "build": "tsdown src/index.ts --format esm --dts --clean --out-dir dist",
+    "build": "tsdown",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "check:deps": "node scripts/check-deps.mjs",
     "verify:pack": "node scripts/verify-pack.mjs",
-    "check": "pnpm format:check && pnpm typecheck && pnpm build && pnpm test",
+    "check": "pnpm format:check && pnpm check:deps && pnpm typecheck && pnpm build && pnpm test",
     "prepublishOnly": "pnpm check"
   },
   "dependencies": {

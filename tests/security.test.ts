@@ -8,12 +8,12 @@ import {
   createResourcePackStack,
   parseDocumentTree,
   parseJsonc
-} from './index'
-import { loadLangTable, loadPreviewState } from './pack/preview-state'
-import { computeImagePatches, MAX_TILES } from './pack/texture-layout'
-import { Raster } from './renderer/raster'
-import { evalCondition, evalExpression } from './templates/expression'
-import { UiIndex } from './templates/templates'
+} from '../src/index'
+import { loadLangTable, loadPreviewState } from '../src/pack/preview-state'
+import { computeImagePatches, MAX_TILES } from '../src/pack/texture-layout'
+import { Raster } from '../src/raster'
+import { evalCondition, evalExpression } from '../src/templates/expression'
+import { UiIndex } from '../src/templates/templates'
 
 const tempDirs: string[] = []
 function makeTempDir(prefix: string): string {

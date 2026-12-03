@@ -5,7 +5,7 @@ import type {
   EditableNode,
   JsonUiRecord,
   NodeMutation
-} from '../types'
+} from '../core'
 import { CONTROL_PRESETS, presetEntryKey } from './control-presets'
 import {
   isForbiddenKey,
@@ -15,7 +15,7 @@ import {
   removeObjectProperty,
   removeSpanWithComma,
   splitControlKey
-} from './jsonc'
+} from '../core/jsonc'
 import { applyMove } from './node-move'
 import {
   appendControlEntry,

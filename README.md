@@ -4,19 +4,28 @@
 
 ## 目录结构
 
-- `src/document/`：JSONC 解析与 Span 改写（`jsonc.ts`）、控件预设（`control-presets.ts`）、节点定位与树操作（`tree-ops.ts`、`document-tree.ts`、`node-move.ts`）。
-- `src/pack/`：资源包叠层查找（`resource-pack-stack.ts`）、统一字库度量与 TTF 水平字宽表（`font-metrics.ts`、`ttf-metrics.ts`）、纹理与九宫格切片缓存（`texture-layout.ts`、`textures.ts`）、预览状态与 `.lang` 本地化（`preview-state.ts`）。
-- `src/templates/`：静态条件/算术表达式求值（`expression.ts`）、模板来源合并与数组 `modifications`（`template-origin.ts`）、模板索引与展开（`templates.ts`、`ui-files.ts`）。
-- `src/renderer/`：纯 RGBA 光栅缓冲（`raster.ts`、`raster-resize.ts`）、无头字库光栅化（`font-raster.ts`）、布局轴与颜色计算（`layout-math.ts`）、两趟绑定求值（`renderer-bindings.ts`）、尺寸度量（`renderer-measure.ts`）、渐变与绘制管线（`renderer-widgets.ts`、`renderer-labels.ts`、`renderer-paint.ts`、`renderer.ts`）、常驻宿主（`host.ts`）。
+源码按严格单向无环分层组织（由 `pnpm check:deps` 守卫）：
+
+- `src/core/`：核心类型（`types.ts`）、JSONC 解析与 Span 工具（`jsonc.ts`）、控件枚举归一（`control-kind.ts`）、安全路径校验（`safe-path.ts`）。
+- `src/document/`：纯文档树与 Span 保留式结构改写（`control-presets.ts`、`tree-ops.ts`、`node-move.ts`、`document-tree.ts`）；**零 `node:fs` 与零第三方依赖**，同时作为 `@etrnex-studio/jsonui-engine/document` 子路径导出。
+- `src/raster/`：纯 RGBA 光栅缓冲与缩放算法（`raster.ts`、`resize.ts`）。
+- `src/pack/`：资源包叠层（`resource-pack-stack.ts`）、显式环境探测辅助（`discovery.ts`）、纹理与九宫格（`texture-layout.ts`、`textures.ts`）、字库度量（`font-metrics.ts`、`ttf-metrics.ts`）、实例级预览状态缓存与 `.lang` 本地化（`preview-state.ts`）。
+- `src/templates/`：静态表达式求值（`expression.ts`）、继承链与 `modifications`（`template-origin.ts`）、模板索引与延迟加载（`ui-files.ts`、`templates.ts`）。
+- `src/layout/`：布局轴表达式与颜色（`layout-math.ts`）、两趟绑定（`bindings.ts`）、布局上下文（`context.ts`）、尺寸度量（`measure.ts`）、布局求解器（`solver.ts`）。
+- `src/paint/`：无头字库光栅化（`font-raster.ts`）、原生控件与渐变（`widgets.ts`）、文本标签采集（`labels.ts`）、绘制管线与场景合成（`paint.ts`、`scene.ts`）。
+- `src/host.ts`：常驻离线渲染宿主（可配置缓存容量、实例级隔离与 `dispose()`）。
 
 ## 公开接口
 
-| 领域     | 接口                                                                                                      |
-| -------- | --------------------------------------------------------------------------------------------------------- |
-| 文档树   | `parseJsonc`、`parseDocumentTree`、`applyNodeMutation`                                                    |
-| 资源包   | `createResourcePackStack`、`ResourcePackStack`、`ResourcePackStackInput`                                  |
-| 渲染宿主 | `createJsonUiEngineHost`、`JsonUiEngineHost`、`ANCHOR_FACTORS`、`RENDER_SCALE`                            |
-| 类型     | `AnchorName`、`ControlKind`、`EditableNode`、`NodeMutation`、`RenderSceneOptions`、`RenderSceneResult` 等 |
+- 主入口 `@etrnex-studio/jsonui-engine`：完整引擎（文档编辑 + 资源包叠层 + 离线布局/光栅渲染宿主）。
+- 子路径 `@etrnex-studio/jsonui-engine/document`：纯 JS 文档子集（零 `node:*` 与 `pngjs` 依赖，可直接用于浏览器/前端）。
+
+| 领域     | 接口                                                                                                                         |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 文档树   | `parseJsonc`、`parseDocumentTree`、`applyNodeMutation`、`toControlKind`、`isBaseScreenRefName`                               |
+| 资源包   | `createResourcePackStack`、`ResourcePackStack`、`discoverDefaultBasePacks`、`PreviewStateStore`                              |
+| 渲染宿主 | `createJsonUiEngineHost`、`JsonUiEngineHost`、`JsonUiEngineHostOptions`、`ANCHOR_FACTORS`、`RENDER_SCALE`                    |
+| 类型     | `AnchorName`、`ControlKind`、`DirtyDocOverlay`、`EditableNode`、`NodeMutation`、`RenderSceneOptions`、`RenderSceneResult` 等 |
 
 ## 安装
 
@@ -28,8 +37,8 @@ pnpm add @etrnex-studio/jsonui-engine
 
 ```bash
 pnpm install
-pnpm check        # 格式检查、类型检查、构建、单元测试
-pnpm verify:pack  # 验证发布包（.tgz）内容与 ESM 入口导出
+pnpm check        # 格式检查、分层/零循环依赖检查、类型检查、构建、单元测试
+pnpm verify:pack  # 验证发布包（.tgz）内容、./document 零依赖与 ESM 入口导出
 ```
 
 涉及文件系统的测试在系统临时目录中生成夹具，结束后自动删除。

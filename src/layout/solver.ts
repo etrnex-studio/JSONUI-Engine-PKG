@@ -1,22 +1,12 @@
-/** Bedrock JSON UI 离线布局求解器：按锚点与容器规则排布控件，输出 2x RGBA 像素与节点框。 */
-import { isRecord } from '../document/jsonc'
-import type { FontMetricsStore } from '../pack/font-metrics'
-import type { PreviewStateData } from '../pack/preview-state'
-import type { TextureStore } from '../pack/textures'
+/** Bedrock JSON UI 离线布局求解器：按锚点与容器规则排布控件，输出布局操作列表与节点框。 */
+import { isRecord, toControlKind, type JsonUiRecord, type SceneDiagnostic } from '../core'
+import type { FontMetricsStore, PreviewStateData, TextureStore } from '../pack'
+import type { RectBox } from '../raster'
 import type { UiIndex } from '../templates'
-import type { JsonUiRecord, RenderSceneResult, SceneDiagnostic } from '../types'
-import { ANCHOR_FACTORS, resolveAnchor, toControlKind } from './layout-math'
-import { Raster, type RectBox } from './raster'
-import { evalControlBindings, isControlHidden, resolveSiblingBindings } from './renderer-bindings'
-import {
-  axisPx,
-  directChildren,
-  measureControl,
-  resolveGridDims,
-  sizePairOf
-} from './renderer-measure'
-import { toSceneNode, type LayoutContext } from './renderer-labels'
-import { paintLayoutOps, RENDER_SCALE } from './renderer-paint'
+import { evalControlBindings, isControlHidden, resolveSiblingBindings } from './bindings'
+import { type LayoutContext, type LayoutOp } from './context'
+import { ANCHOR_FACTORS, resolveAnchor } from './layout-math'
+import { axisPx, directChildren, measureControl, resolveGridDims, sizePairOf } from './measure'
 
 const MAX_CONTROLS = 10000
 
@@ -258,40 +248,28 @@ function layoutStackChildren(
   }
 }
 
-function appendMissingTextureDiagnostics(
-  textures: TextureStore,
-  rootName: string,
-  diagnostics: SceneDiagnostic[]
-): void {
-  for (const name of [...textures.missing].sort()) {
-    diagnostics.push({
-      severity: 'warning',
-      code: 'missing_texture',
-      nodePath: `/${rootName}`,
-      message: `未找到纹理：${name}`
-    })
-  }
-}
-
-interface RenderResolvedOptions {
+export interface SolveLayoutOptions {
   readonly index: UiIndex
   readonly textures: TextureStore
   readonly fonts: FontMetricsStore
   readonly state: PreviewStateData
   readonly lang: Record<string, string>
-  readonly namespace: string
   readonly ref: string
-  readonly refs: readonly string[]
   readonly width: number
   readonly height: number
-  readonly includeHeadlessLabels?: boolean
   readonly isolateNodePath?: string
-  readonly skipRaster?: boolean
+}
+
+export interface SolvedLayout {
+  readonly ctx: LayoutContext
+  readonly paintOps: readonly LayoutOp[]
+  readonly rootName: string
+  readonly diagnostics: SceneDiagnostic[]
 }
 
 function layoutRootNode(
   root: JsonUiRecord | null,
-  options: RenderResolvedOptions,
+  options: SolveLayoutOptions,
   ctx: LayoutContext
 ): void {
   if (!root) return
@@ -311,8 +289,7 @@ function layoutRootNode(
   )
 }
 
-export function renderResolvedScene(options: RenderResolvedOptions): RenderSceneResult {
-  const started = performance.now()
+export function solveSceneLayout(options: SolveLayoutOptions): SolvedLayout {
   const diagnostics: SceneDiagnostic[] = []
   const root = options.index.resolve({
     ref: options.ref,
@@ -336,31 +313,5 @@ export function renderResolvedScene(options: RenderResolvedOptions): RenderScene
   const paintOps = isolatePath
     ? ctx.ops.filter((op) => isInsideIsolateSubtree(op.path, isolatePath))
     : ctx.ops
-  const canvas = options.skipRaster
-    ? null
-    : new Raster(options.width * RENDER_SCALE, options.height * RENDER_SCALE)
-  const { labels, drawOps } = paintLayoutOps(
-    canvas,
-    { ...ctx, ops: paintOps },
-    Boolean(options.includeHeadlessLabels)
-  )
-  appendMissingTextureDiagnostics(options.textures, rootName, diagnostics)
-  const rgba = canvas
-    ? new Uint8Array(canvas.data.buffer, canvas.data.byteOffset, canvas.data.byteLength)
-    : new Uint8Array(0)
-  return {
-    rgba,
-    width: options.width,
-    height: options.height,
-    scale: RENDER_SCALE,
-    namespace: options.namespace,
-    ref: options.ref,
-    refs: options.refs,
-    scenarios: options.state.scenarios,
-    nodes: paintOps.map(toSceneNode),
-    labels,
-    drawOps,
-    diagnostics,
-    renderMs: Math.max(1, Math.round(performance.now() - started))
-  }
+  return { ctx, paintOps, rootName, diagnostics }
 }

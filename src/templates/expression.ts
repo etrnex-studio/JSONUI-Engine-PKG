@@ -1,6 +1,5 @@
 /** Bedrock JSON UI 静态表达式与条件求值：支持逻辑、比较、四则运算与字符串减法。 */
-import { isRecord } from '../document/jsonc'
-import type { JsonUiRecord } from '../types'
+import { isRecord, type JsonUiRecord } from '../core'
 
 const MAX_EXPR_LENGTH = 2048
 const MAX_EXPR_DEPTH = 64

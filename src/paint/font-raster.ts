@@ -1,8 +1,12 @@
 /** 离线无头文字光栅化：复用 ResourcePackStack 图集在 2x RGBA 缓冲中直接绘制真实可读文字。 */
-import { GLYPH_GAP_RATIO, pageKeyForCodePoint, SPACE_ADVANCE_RATIO } from '../pack/font-metrics'
-import type { ResourcePackStack } from '../pack/resource-pack-stack'
-import type { SceneLabelDraw } from '../types'
-import { Raster as RasterClass, type Raster, type RectBox, type RgbaColor } from './raster'
+import type { SceneLabelDraw } from '../core'
+import {
+  GLYPH_GAP_RATIO,
+  pageKeyForCodePoint,
+  SPACE_ADVANCE_RATIO,
+  type ResourcePackStack
+} from '../pack'
+import { Raster as RasterClass, type Raster, type RectBox, type RgbaColor } from '../raster'
 
 interface NodeGlyphSheet {
   readonly raster: Raster

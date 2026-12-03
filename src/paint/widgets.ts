@@ -1,6 +1,6 @@
 /** 纯 2D 非贴图原生渲染：仅实现真实的 gradient_renderer 线性渐变，不为无法离线渲染的控件生成占位贴图。 */
-import type { JsonUiRecord, SceneDrawOp, SceneLabelDraw } from '../types'
-import { Raster, roundEven, type RectBox, type RgbaColor } from './raster'
+import type { JsonUiRecord, SceneDrawOp, SceneLabelDraw } from '../core'
+import { Raster, roundEven, type RectBox, type RgbaColor } from '../raster'
 
 export interface WidgetPaintOp {
   readonly control: JsonUiRecord

@@ -1,7 +1,7 @@
 /** 分层纹理缓存与九宫格 sidecar 读取：通过 ResourcePackStack 按高到低优先级独立查找贴图与元数据。 */
 import { readFileSync, statSync } from 'node:fs'
-import { isRecord, parseJsonc } from '../document/jsonc'
-import { Raster, type RectBox } from '../renderer/raster'
+import { isRecord, parseJsonc } from '../core'
+import { Raster, type RectBox } from '../raster'
 import { ResourcePackStack } from './resource-pack-stack'
 import { computeImagePatches, fitImageTargetRect, normalizeBorder } from './texture-layout'
 

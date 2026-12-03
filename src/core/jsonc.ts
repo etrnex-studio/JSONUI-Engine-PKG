@@ -1,5 +1,5 @@
 /** 宽松 JSONC 解析与 Span 定位工具，支持按位置局部改写并保留注释、键序与缩进。 */
-import type { JsonUiRecord } from '../types'
+import type { JsonUiRecord } from './types'
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 

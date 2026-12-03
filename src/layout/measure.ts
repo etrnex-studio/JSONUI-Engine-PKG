@@ -1,9 +1,8 @@
 /** Bedrock JSON UI 控件尺寸度量：支持 %sm 兄弟最大、%x/%y 自轴依赖与网格/栈面板内容度量。 */
-import { isRecord } from '../document/jsonc'
-import type { JsonUiRecord } from '../types'
-import { evalAxis, toControlKind, type AxisInput } from './layout-math'
-import { evalControlBindings, isControlHidden } from './renderer-bindings'
-import { resolveControlText, resolveLabelFontScale, type LayoutContext } from './renderer-labels'
+import { isRecord, toControlKind, type JsonUiRecord } from '../core'
+import { evalControlBindings, isControlHidden } from './bindings'
+import { resolveControlText, resolveLabelFontScale, type LayoutContext } from './context'
+import { evalAxis, type AxisInput } from './layout-math'
 
 const MAX_GRID_ITEMS = 200
 const AXIS_ZERO = { content: 0, contentMax: 0, selfW: 0, selfH: 0, siblingMax: 0, defaultValue: 0 }

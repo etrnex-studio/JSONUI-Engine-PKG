@@ -1,92 +1,16 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import {
-  applyNodeMutation,
-  createJsonUiEngineHost,
-  createResourcePackStack,
-  parseDocumentTree
-} from './index'
-import { Raster } from './renderer/raster'
+import { applyNodeMutation, createJsonUiEngineHost } from '../src/index'
+import { Raster } from '../src/raster'
+import { createTempTracker } from './helpers'
 
-const tempDirs: string[] = []
-function makeTempPack(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nw-jsonui-test-'))
-  tempDirs.push(dir)
-  mkdirSync(join(dir, 'textures', 'ui'), { recursive: true })
-  mkdirSync(join(dir, 'ui'), { recursive: true })
-  const tex = new Raster(16, 16)
-  tex.clear([0, 0, 16, 16], [80, 165, 53, 255])
-  writeFileSync(join(dir, 'textures', 'ui', 'panel_bg.png'), tex.toPng())
-  return dir
-}
+const tracker = createTempTracker()
+afterEach(() => tracker.cleanup())
 
-afterEach(() => {
-  while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true })
-})
-
-describe('document-tree & span-preserving JSONC mutations', () => {
-  const sample = `{
-  // 保留文件顶部注释
-  "namespace": "DemoUI",
-  "main": {
-    "type": "panel",
-    "size": [200, 120],
-    "controls": [
-      {
-        "title": {
-          // 标题注释
-          "type": "label",
-          "text": "Hello",
-          "offset": [10, 8]
-        }
-      }
-    ]
-  }
-}`
-
-  it('parses nested hierarchy and preserves comments across setProps, add, rename, duplicate, delete', () => {
-    const tree = parseDocumentTree(sample)
-    expect(tree.namespace).toBe('DemoUI')
-    expect(tree.refs).toEqual(['DemoUI.main'])
-    expect(tree.nodes[0]?.children[0]?.name).toBe('title')
-
-    const m1 = applyNodeMutation(sample, {
-      kind: 'setProps',
-      targetPath: '/main/title',
-      patch: { offset: [24, 16], color: [1, 0.8, 0.2] }
-    })
-    expect(m1.text).toContain('// 保留文件顶部注释')
-    expect(m1.text).toContain('// 标题注释')
-
-    const m2 = applyNodeMutation(m1.text, {
-      kind: 'add',
-      parentPath: '/main',
-      controlType: 'button'
-    })
-    expect(m2.selectedPath).toBe('/main/button')
-    expect(parseDocumentTree(m2.text).nodes[0]?.children).toHaveLength(2)
-
-    const m3 = applyNodeMutation(m2.text, {
-      kind: 'rename',
-      targetPath: '/main/button',
-      nextName: 'confirm_btn'
-    })
-    expect(m3.selectedPath).toBe('/main/confirm_btn')
-
-    const m4 = applyNodeMutation(m3.text, { kind: 'duplicate', targetPath: '/main/confirm_btn' })
-    expect(m4.selectedPath).toBe('/main/confirm_btn_copy')
-    expect(parseDocumentTree(m4.text).nodes[0]?.children).toHaveLength(3)
-
-    const m5 = applyNodeMutation(m4.text, { kind: 'delete', targetPath: '/main/confirm_btn_copy' })
-    expect(parseDocumentTree(m5.text).nodes[0]?.children).toHaveLength(2)
-  })
-})
-
-describe('renderScene with fill parity & diagnostics', () => {
-  it('renders 4x PNG, computes SceneNodeBox + SceneLabelDraw, and reports missing fill / bad color / bad anchor', () => {
-    const pack = makeTempPack()
+describe('layout solver, bindings, widgets, and DrawList rendering', () => {
+  it('renders 2x PNG, computes SceneNodeBox + SceneLabelDraw, and reports missing fill / bad color / bad anchor', () => {
+    const pack = tracker.makePack()
     const doc = JSON.stringify({
       namespace: 'TestScreen',
       main: {
@@ -138,7 +62,7 @@ describe('renderScene with fill parity & diagnostics', () => {
   })
 
   it('matches Bedrock layout for %sm, %x/%y, hidden stack children, and modifications', () => {
-    const pack = makeTempPack()
+    const pack = tracker.makePack()
     const doc = JSON.stringify({
       namespace: 'LayoutCheck',
       base_stack: {
@@ -193,16 +117,14 @@ describe('renderScene with fill parity & diagnostics', () => {
       height: 120
     })
     const byPath = new Map(res.nodes.map((n) => [n.path, n]))
-    // hidden_row must not offset first_row or inflate stack height (20 + 30 = 50)
     expect(byPath.get('/main/stack')?.rect).toEqual([0, 0, 120, 50])
     expect(byPath.get('/main/stack/first_row')?.rect).toEqual([0, 0, 120, 20])
     expect(byPath.get('/main/stack/second_row')?.rect).toEqual([0, 20, 120, 30])
-    // match_sib inherits max sibling width (120 from stack) and 50%x = 60
     expect(byPath.get('/main/match_sib')?.rect).toEqual([0, 0, 120, 60])
   })
 
   it('applies desktop default false bindings, strips .lang inline # comments, and hides unbound #text', () => {
-    const pack = makeTempPack()
+    const pack = tracker.makePack()
     mkdirSync(join(pack, 'texts'), { recursive: true })
     writeFileSync(
       join(pack, 'texts', 'zh_CN.lang'),
@@ -251,7 +173,7 @@ describe('renderScene with fill parity & diagnostics', () => {
   })
 
   it('merges property_bag across inheritance, resolves 2-pass sibling view bindings, and emits fontType', () => {
-    const pack = makeTempPack()
+    const pack = tracker.makePack()
     const doc = JSON.stringify({
       namespace: 'ViewBindCheck',
       base_src: {
@@ -340,7 +262,7 @@ describe('renderScene with fill parity & diagnostics', () => {
     })
     expect(a3.text).toContain('@common.base_screen')
 
-    const pack = makeTempPack()
+    const pack = tracker.makePack()
     const host = createJsonUiEngineHost()
     const res = host.renderScene({
       sourceText: JSON.stringify({
@@ -372,7 +294,7 @@ describe('renderScene with fill parity & diagnostics', () => {
   })
 
   it('renders gradient_renderer cleanly without drawing fake placeholders for unrenderable controls', () => {
-    const pack = makeTempPack()
+    const pack = tracker.makePack()
     const host = createJsonUiEngineHost()
     const res = host.renderScene({
       sourceText: JSON.stringify({
@@ -436,7 +358,6 @@ describe('renderScene with fill parity & diagnostics', () => {
       height: 100
     })
     const stride = 160 * res.scale
-    // Horizontal gradient renders real red -> blue pixels
     const y = 10 * res.scale
     const leftOff = (y * stride + 2 * res.scale) * 4
     const rightOff = (y * stride + 38 * res.scale) * 4
@@ -444,7 +365,6 @@ describe('renderScene with fill parity & diagnostics', () => {
     expect(res.rgba[leftOff + 2]!).toBeLessThan(40)
     expect(res.rgba[rightOff + 2]!).toBeGreaterThan(200)
     expect(res.rgba[rightOff]!).toBeLessThan(40)
-    // Unrenderable controls must leave transparent pixels and emit zero fake captions
     const editOff = (10 * res.scale * stride + 60 * res.scale) * 4
     const dollOff = (15 * res.scale * stride + 120 * res.scale) * 4
     const itemOff = (50 * res.scale * stride + 10 * res.scale) * 4
@@ -454,125 +374,8 @@ describe('renderScene with fill parity & diagnostics', () => {
     expect(res.labels).toHaveLength(0)
   })
 
-  it('orders MODPC vanilla_base -> vanilla -> vanilla_netease -> project packs in ResourcePackStack', () => {
-    const devPack = mkdtempSync(join(tmpdir(), 'nw-modpc-stack-'))
-    tempDirs.push(devPack)
-    const rpBase = join(devPack, 'data', 'resource_packs')
-    for (const name of ['vanilla_base', 'vanilla', 'vanilla_netease']) {
-      mkdirSync(join(rpBase, name, 'textures', 'ui'), { recursive: true })
-      mkdirSync(join(rpBase, name, 'ui'), { recursive: true })
-    }
-    const baseTex = new Raster(8, 8)
-    baseTex.clear([0, 0, 8, 8], [10, 20, 30, 255])
-    writeFileSync(join(rpBase, 'vanilla_base', 'textures', 'ui', 'shared.png'), baseTex.toPng())
-    writeFileSync(
-      join(rpBase, 'vanilla', 'textures', 'ui', 'shared.json'),
-      JSON.stringify({ nineslice_size: 2 })
-    )
-    const projPack = makeTempPack()
-    const stack = createResourcePackStack({ activePackRoot: projPack, devPackPath: devPack })
-    expect(stack.orderedRoots.map((p) => p.split(/[\\/]/).at(-1))).toEqual([
-      'vanilla_base',
-      'vanilla',
-      'vanilla_netease',
-      projPack.split(/[\\/]/).at(-1)
-    ])
-    // Texture PNG comes from vanilla_base while nineslice sidecar resolves independently from vanilla
-    expect(stack.resolveTextureFile('textures/ui/shared')).toContain('vanilla_base')
-    expect(stack.resolveTextureSidecar('textures/ui/shared')).toContain('vanilla')
-  })
-
-  it('preserves inherited children via modifications when adding to an inherited control', () => {
-    const src = JSON.stringify(
-      {
-        namespace: 'demo',
-        base_card: {
-          type: 'panel',
-          size: [100, 40],
-          controls: [{ orig_bg: { type: 'image', texture: 'textures/ui/White', size: [100, 40] } }]
-        },
-        'my_card@demo.base_card': { size: [120, 50] }
-      },
-      null,
-      2
-    )
-    const added = applyNodeMutation(src, {
-      kind: 'add',
-      parentPath: '/my_card',
-      controlType: 'label'
-    })
-    expect(added.selectedPath).toBe('/my_card/label')
-    const parsed = JSON.parse(added.text) as Record<string, Record<string, unknown>>
-    expect(parsed['my_card@demo.base_card']?.['controls']).toBeUndefined()
-    expect(Array.isArray(parsed['my_card@demo.base_card']?.['modifications'])).toBe(true)
-    const tree = parseDocumentTree(added.text)
-    const card = tree.nodes.find((n) => n.name === 'my_card')
-    expect(card?.children.map((c) => c.name)).toEqual(['label'])
-    // Render verifies BOTH inherited orig_bg AND newly added label coexist!
-    const pack = makeTempPack()
-    const host = createJsonUiEngineHost()
-    const scene = host.renderScene({
-      sourceText: added.text,
-      filePath: join(pack, 'ui', 'mod.json'),
-      packRoot: pack,
-      ref: 'demo.my_card',
-      width: 200,
-      height: 100
-    })
-    const paths = scene.nodes.map((n) => n.path)
-    expect(paths).toContain('/my_card/orig_bg')
-    expect(paths).toContain('/my_card/label')
-  })
-
-  it('enforces single top-level screen without spawning extra root_panel and toggles setBaseScreen', () => {
-    const emptyDoc = JSON.stringify({ namespace: 'demo' }, null, 2)
-    const withBase = applyNodeMutation(emptyDoc, {
-      kind: 'add',
-      parentPath: '/',
-      controlType: 'base_screen'
-    })
-    expect(withBase.selectedPath).toBe('/main')
-    const tree = parseDocumentTree(withBase.text)
-    expect(tree.nodes.map((n) => n.name)).toEqual(['main'])
-    expect(tree.nodes[0]?.type).toBe('screen')
-    expect(() =>
-      applyNodeMutation(withBase.text, {
-        kind: 'add',
-        parentPath: '/main',
-        controlType: 'screen'
-      })
-    ).toThrow()
-    // Adding a child directly onto a bare base_screen appends via modifications without spawning root_panel
-    const addedChild = applyNodeMutation(withBase.text, {
-      kind: 'add',
-      parentPath: '/main',
-      controlType: 'label'
-    })
-    expect(addedChild.selectedPath).toBe('/main/label')
-    expect(parseDocumentTree(addedChild.text).nodes.map((n) => n.name)).toEqual(['main'])
-    // Toggle needInheritBaseScreen off -> removes @common.base_screen while keeping type: screen
-    const toggledOff = applyNodeMutation(addedChild.text, {
-      kind: 'setBaseScreen',
-      targetPath: '/main',
-      inherit: false
-    })
-    const offTree = parseDocumentTree(toggledOff.text)
-    const offMain = offTree.nodes.find((n) => n.name === 'main')
-    expect(offMain?.extendsRef).toBe('')
-    expect(offMain?.type).toBe('screen')
-    // Toggle needInheritBaseScreen back on -> restores @common.base_screen
-    const toggledOn = applyNodeMutation(toggledOff.text, {
-      kind: 'setBaseScreen',
-      targetPath: '/main',
-      inherit: true
-    })
-    expect(parseDocumentTree(toggledOn.text).nodes.find((n) => n.name === 'main')?.extendsRef).toBe(
-      'common.base_screen'
-    )
-  })
-
   it('resolves variable-referenced child controls (including colon namespace refs) and nested stack_panel types', () => {
-    const pack = makeTempPack()
+    const pack = tracker.makePack()
     const extUi = JSON.stringify({
       namespace: 'test_ns',
       control: {
@@ -614,9 +417,8 @@ describe('renderScene with fill parity & diagnostics', () => {
     expect(paths).toContain('/main/example/caption')
     expect(paths).toContain('/main/inline_var')
     expect(rendered.labels.map((l) => l.text)).toEqual(['FromVarRef', 'FromVarRef'])
-    // Nested inherited stack_panel in non-active ref still resolves its real type
     expect(rendered.resolvedTypes?.['/other_view/nested_stack']).toBe('stack_panel')
-    // Passing a stale deleted ref falls back cleanly instead of fabricating a ghost node
+
     const staleRes = host.renderScene({
       sourceText: doc,
       filePath: join(pack, 'ui', 'var_ref.json'),
@@ -628,132 +430,6 @@ describe('renderScene with fill parity & diagnostics', () => {
     })
     expect(staleRes.ref).toBe('demo.main')
     expect(staleRes.nodes.some((n) => n.path === '/deleted_screen')).toBe(false)
-  })
-
-  it('supports deleting top-level controls, pasting controls, and detecting transitive base_screen', () => {
-    const pack = makeTempPack()
-    const baseUi = JSON.stringify({
-      namespace: 'common',
-      base_screen: { type: 'screen' },
-      'inventory_screen_common@common.base_screen': {}
-    })
-    const doc = JSON.stringify(
-      {
-        namespace: 'demo',
-        'main@common.inventory_screen_common': { $screen_content: 'demo.panel_a' },
-        panel_a: { type: 'panel', size: [100, 50], controls: [] }
-      },
-      null,
-      2
-    )
-    const host = createJsonUiEngineHost()
-    const rendered = host.renderScene({
-      sourceText: doc,
-      filePath: join(pack, 'ui', 'demo.json'),
-      packRoot: pack,
-      dirtyDocs: [{ filePath: join(pack, 'ui', 'common.json'), text: baseUi }],
-      width: 480,
-      height: 270
-    })
-    expect(rendered.baseScreenPaths).toContain('/main')
-    // Paste a label into /main -> redirects to /panel_a
-    const pasted = applyNodeMutation(doc, {
-      kind: 'paste',
-      parentPath: '/main',
-      key: 'title',
-      control: { type: 'label', text: 'Hello', offset: [4, 6] }
-    })
-    expect(pasted.selectedPath).toBe('/panel_a/title')
-    // Delete top-level /main screen cleanly
-    const deletedScreen = applyNodeMutation(pasted.text, {
-      kind: 'delete',
-      targetPath: '/main'
-    })
-    expect(parseDocumentTree(deletedScreen.text).nodes.map((n) => n.name)).toEqual(['panel_a'])
-    // Delete last remaining control -> empty scene renders without throwing
-    const empty = applyNodeMutation(deletedScreen.text, {
-      kind: 'delete',
-      targetPath: '/panel_a'
-    })
-    const emptyScene = host.renderScene({
-      sourceText: empty.text,
-      filePath: join(pack, 'ui', 'demo.json'),
-      packRoot: pack,
-      width: 480,
-      height: 270
-    })
-    expect(emptyScene.nodes).toEqual([])
-    expect(emptyScene.refs).toEqual([])
-  })
-
-  it('supports move mutation for sibling reorder, reparenting, and guards against cycles', () => {
-    const doc = JSON.stringify(
-      {
-        namespace: 'demo',
-        root: {
-          type: 'panel',
-          controls: [
-            { a: { type: 'label', text: 'A' } },
-            { b: { type: 'panel', controls: [] } },
-            { c: { type: 'label', text: 'C' } }
-          ]
-        }
-      },
-      null,
-      2
-    )
-    // Reorder /root/c before /root/a (index 0)
-    const reordered = applyNodeMutation(doc, {
-      kind: 'move',
-      targetPath: '/root/c',
-      newParentPath: '/root',
-      index: 0
-    })
-    expect(reordered.selectedPath).toBe('/root/c')
-    expect(parseDocumentTree(reordered.text).nodes[0]?.children.map((c) => c.name)).toEqual([
-      'c',
-      'a',
-      'b'
-    ])
-    // Reparent /root/a into /root/b
-    const reparented = applyNodeMutation(reordered.text, {
-      kind: 'move',
-      targetPath: '/root/a',
-      newParentPath: '/root/b'
-    })
-    expect(reparented.selectedPath).toBe('/root/b/a')
-    expect(parseDocumentTree(reparented.text).nodes[0]?.children.map((c) => c.name)).toEqual([
-      'c',
-      'b'
-    ])
-    expect(
-      parseDocumentTree(reparented.text).nodes[0]?.children[1]?.children.map((c) => c.name)
-    ).toEqual(['a'])
-    // Guard: cannot move into own descendant
-    expect(() =>
-      applyNodeMutation(reparented.text, {
-        kind: 'move',
-        targetPath: '/root/b',
-        newParentPath: '/root/b/a'
-      })
-    ).toThrow()
-    // Guard: cannot move screen or base_screen inside another control
-    const withBaseScreen = JSON.stringify(
-      {
-        namespace: 'demo',
-        'main@common.inventory_screen_common': { $screen_content: 'demo.root' },
-        root: { type: 'panel', controls: [] }
-      },
-      null,
-      2
-    )
-    expect(() =>
-      applyNodeMutation(withBaseScreen, {
-        kind: 'move',
-        targetPath: '/main',
-        newParentPath: '/root'
-      })
-    ).toThrow()
   })
 
   it('uses area downsampling to preserve 1px lines without alpha fringing and keeps upscaling crisp', () => {
@@ -778,7 +454,7 @@ describe('renderScene with fill parity & diagnostics', () => {
   })
 
   it('aligns default label size measurement with font_size multiplier', () => {
-    const pack = makeTempPack()
+    const pack = tracker.makePack()
     const doc = JSON.stringify({
       namespace: 'demo',
       main: {
@@ -817,11 +493,10 @@ describe('renderScene with fill parity & diagnostics', () => {
   })
 
   it('emits Z-ordered DrawList image/label ops and paints headless labels when requested', () => {
-    const pack = makeTempPack()
+    const pack = tracker.makePack()
     mkdirSync(join(pack, 'font'), { recursive: true })
     const sheet = new Raster(128, 128)
     sheet.clear([0, 0, 128, 128], [0, 0, 0, 0])
-    // Paint solid white ink in ASCII 'A' (0x41 => row 4, col 1, cell 8x8)
     sheet.clear([1 * 8 + 1, 4 * 8 + 1, 1 * 8 + 7, 4 * 8 + 7], [255, 255, 255, 255])
     writeFileSync(join(pack, 'font', 'default8.png'), sheet.toPng())
     const doc = JSON.stringify({
@@ -871,7 +546,6 @@ describe('renderScene with fill parity & diagnostics', () => {
       height: 32,
       includeHeadlessLabels: true
     })
-    // Red glyph pixels painted into headless rgba while interactive rgba stays texture-only
     const countRed = (buf: Uint8Array) => {
       let n = 0
       for (let i = 0; i < buf.length; i += 4) if (buf[i]! > 220 && buf[i + 1]! < 50) n += 1
@@ -882,7 +556,7 @@ describe('renderScene with fill parity & diagnostics', () => {
   })
 
   it('clips tiled and fill DrawList ops to self bounds and respects tiled_scale and layer order', () => {
-    const pack = makeTempPack()
+    const pack = tracker.makePack()
     const tile = new Raster(16, 16)
     tile.clear([0, 0, 16, 16], [40, 180, 220, 255])
     writeFileSync(join(pack, 'textures', 'ui', 'tile16.png'), tile.toPng())
@@ -945,7 +619,6 @@ describe('renderScene with fill parity & diagnostics', () => {
       (o): o is Extract<(typeof ops)[number], { kind: 'image' }> =>
         o.kind === 'image' && o.clip?.[0] === 10
     )
-    // 87 / (16 * 0.68) ≈ 8 tiles, every tile clipped to [10, 6, 97, 16]
     expect(bandOps).toHaveLength(8)
     for (const op of bandOps) {
       expect(op.clip).toEqual([10, 6, 97, 16])
@@ -957,10 +630,8 @@ describe('renderScene with fill parity & diagnostics', () => {
         o.kind === 'image' && o.clip?.[0] === 102
     )
     expect(pipeOps).toHaveLength(1)
-    // fill: true spills horizontally (dx = -4, dw = 16) but clip clamps strictly to [102, 4, 110, 20]
     expect(pipeOps[0]!.dst[0]).toBeLessThan(102)
     expect(pipeOps[0]!.clip).toEqual([102, 4, 110, 20])
-    // Z-order: layer 2 (band) -> layer 3 (label) -> layer 4 (pipe)
     const labelIdx = ops.findIndex((o) => o.kind === 'label')
     const pipeIdx = ops.findIndex((o) => o.kind === 'image' && o.clip?.[0] === 102)
     expect(labelIdx).toBeGreaterThan(0)
@@ -968,7 +639,7 @@ describe('renderScene with fill parity & diagnostics', () => {
   })
 
   it('isolates visible, hidden, and non-active-ref subtrees with skipRaster for node previews', () => {
-    const pack = makeTempPack()
+    const pack = tracker.makePack()
     const doc = JSON.stringify({
       namespace: 'demo',
       main: {
@@ -1034,7 +705,6 @@ describe('renderScene with fill parity & diagnostics', () => {
     const host = createJsonUiEngineHost()
     const filePath = join(pack, 'ui', 'isolate.json')
 
-    // 1. Hidden subtree inside active ref is forced visible and excludes sibling /main/bg
     const hiddenRes = host.renderScene({
       sourceText: doc,
       filePath,
@@ -1054,7 +724,6 @@ describe('renderScene with fill parity & diagnostics', () => {
     expect(hiddenRes.drawOps?.map((o) => o.kind)).toEqual(['image', 'label'])
     expect(hiddenRes.labels.map((l) => l.text)).toEqual(['HIDDEN'])
 
-    // 2. Non-active top-level template ref renders even while canvas ref is demo.main
     const otherRefRes = host.renderScene({
       sourceText: doc,
       filePath,

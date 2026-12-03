@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -37,14 +37,39 @@ try {
     'README.md',
     'LICENSE',
     'dist/index.js',
-    'dist/index.d.ts'
+    'dist/index.d.ts',
+    'dist/document.js',
+    'dist/document.d.ts'
   ]) {
     assert.ok(existsSync(join(pkgDir, required)), `发布包缺少必要文件：${required}`)
   }
   assert.ok(!existsSync(join(pkgDir, 'src')), '发布包不应包含源码目录 src/')
+  assert.ok(!existsSync(join(pkgDir, 'tests')), '发布包不应包含测试目录 tests/')
   assert.ok(!existsSync(join(pkgDir, 'scripts')), '发布包不应包含脚本目录 scripts/')
 
-  // 挂入运行时依赖 pngjs，验证打包后的 ESM 入口可被 Node 正常加载并导出核心接口
+  // 校验 ./document 子路径及其共享 chunk 构建产物零 node:* 与零 pngjs 依赖（浏览器可直接引入）
+  const distFiles = readdirSync(join(pkgDir, 'dist')).filter(
+    (name) => name === 'document.js' || /^document-.*\.js$/.test(name)
+  )
+  for (const name of distFiles) {
+    const docCode = readFileSync(join(pkgDir, 'dist', name), 'utf8')
+    assert.ok(!docCode.includes('node:'), `dist/${name} 不应包含 node:* 依赖`)
+    assert.ok(!docCode.includes('pngjs'), `dist/${name} 不应包含 pngjs 依赖`)
+  }
+
+  const docMod = await import(pathToFileURL(join(pkgDir, 'dist', 'document.js')).href)
+  for (const symbol of [
+    'parseJsonc',
+    'parseDocumentTree',
+    'applyNodeMutation',
+    'toControlKind',
+    'isBaseScreenRefName'
+  ]) {
+    assert.ok(symbol in docMod && docMod[symbol] !== undefined, `./document 缺少符号：${symbol}`)
+  }
+  assert.equal(docMod.parseJsonc('{ /* c */ "namespace": "doc_smoke", }')?.namespace, 'doc_smoke')
+
+  // 挂入运行时依赖 pngjs，验证完整主入口可正常加载并导出全部核心接口
   const pngjsSrc = resolve(root, 'node_modules', 'pngjs')
   const pngjsDest = join(pkgDir, 'node_modules', 'pngjs')
   cpSync(pngjsSrc, pngjsDest, { recursive: true, dereference: true })
@@ -55,19 +80,21 @@ try {
     'parseDocumentTree',
     'applyNodeMutation',
     'createResourcePackStack',
+    'discoverDefaultBasePacks',
+    'PreviewStateStore',
     'ResourcePackStack',
     'createJsonUiEngineHost',
     'ANCHOR_FACTORS',
     'RENDER_SCALE'
   ]) {
-    assert.ok(symbol in mod && mod[symbol] !== undefined, `发布包导出缺少符号：${symbol}`)
+    assert.ok(symbol in mod && mod[symbol] !== undefined, `发布包主入口缺少符号：${symbol}`)
   }
 
   const parsed = mod.parseJsonc('{ /* comment */ "namespace": "smoke", }')
   assert.equal(parsed?.namespace, 'smoke')
 
   console.log(
-    `verify:pack 通过（${tarballs[0]}，含 dist/index.js 与 dist/index.d.ts，核心导出正常）`
+    `verify:pack 通过（${tarballs[0]}，含主入口与零依赖 ./document 子路径，全部核心导出正常）`
   )
 } finally {
   rmSync(tempDir, { recursive: true, force: true })

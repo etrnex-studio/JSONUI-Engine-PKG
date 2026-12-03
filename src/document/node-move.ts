@@ -1,12 +1,12 @@
 /** JSON UI 文档树节点移动操作：支持同级重排、跨容器移入与防环校验。 */
-import type { JsonUiRecord } from '../types'
+import type { JsonUiRecord } from '../core'
 import {
   isRecord,
   parseJsonc,
   patchObjectProperty,
   removeSpanWithComma,
   splitControlKey
-} from './jsonc'
+} from '../core/jsonc'
 import {
   baseScreenContentTarget,
   findChildIndexInParent,

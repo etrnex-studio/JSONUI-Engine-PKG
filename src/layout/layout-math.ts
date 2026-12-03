@@ -1,6 +1,6 @@
 /** Bedrock 布局轴表达式、锚点映射与颜色校验（含模型高频错误诊断）。 */
-import type { AnchorName, ControlKind, SceneDiagnostic } from '../types'
-import type { RgbaColor } from './raster'
+import type { AnchorName, SceneDiagnostic } from '../core'
+import type { RgbaColor } from '../raster'
 
 export const ANCHOR_FACTORS: Readonly<Record<AnchorName, readonly [number, number]>> = {
   top_left: [0, 0],
@@ -12,29 +12,6 @@ export const ANCHOR_FACTORS: Readonly<Record<AnchorName, readonly [number, numbe
   bottom_left: [0, 1],
   bottom_middle: [0.5, 1],
   bottom_right: [1, 1]
-}
-
-const VALID_KINDS = new Set<ControlKind>([
-  'screen',
-  'panel',
-  'stack_panel',
-  'input_panel',
-  'button',
-  'image',
-  'label',
-  'edit_box',
-  'slider',
-  'toggle',
-  'scroll_view',
-  'grid',
-  'selection_wheel',
-  'custom'
-])
-
-export function toControlKind(raw: unknown): ControlKind {
-  return typeof raw === 'string' && VALID_KINDS.has(raw as ControlKind)
-    ? (raw as ControlKind)
-    : 'panel'
 }
 
 export function resolveAnchor(

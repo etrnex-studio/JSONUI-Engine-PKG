@@ -1,7 +1,7 @@
 /** 纯 RGBA 像素缓冲与 PNG 编解码（基于纯 JS pngjs，不依赖原生扩展）。 */
 import { readFileSync, statSync } from 'node:fs'
 import { PNG } from 'pngjs'
-import { resizeAreaBox, resizeNearest, type ResizeSpec } from './raster-resize'
+import { resizeAreaBox, resizeNearest, type ResizeSpec } from './resize'
 
 export type RectBox = readonly [number, number, number, number]
 export type RgbaColor = readonly [number, number, number, number]

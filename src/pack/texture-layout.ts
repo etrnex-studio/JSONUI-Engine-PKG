@@ -1,5 +1,5 @@
 /** 贴图切片与填充布局计算：九宫格、平铺、UV 裁剪与 fill/keep_ratio 比例适配。 */
-import { roundEven, type RectBox } from '../renderer/raster'
+import { roundEven, type RectBox } from '../raster'
 
 export interface ImagePatch {
   readonly src: RectBox

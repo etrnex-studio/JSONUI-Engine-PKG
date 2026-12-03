@@ -122,28 +122,11 @@ export interface SceneDiagnostic {
   readonly message: string
 }
 
-interface DirtyDocOverlay {
+export type PreviewPreset = '' | 'desktop' | 'mobile' | 'mobile_safezone'
+
+export interface DirtyDocOverlay {
   readonly filePath: string
   readonly text: string
-}
-
-export interface RenderSceneOptions {
-  readonly sourceText: string
-  readonly filePath: string
-  readonly packRoot?: string
-  readonly projectPackRoots?: readonly string[]
-  readonly baseUiDir?: string
-  readonly devPackPath?: string | null
-  readonly ref?: string
-  readonly width?: number
-  readonly height?: number
-  readonly preset?: '' | 'desktop' | 'mobile' | 'mobile_safezone'
-  readonly safezoneInsets?: readonly [number, number]
-  readonly scenario?: string
-  readonly dirtyDocs?: readonly DirtyDocOverlay[]
-  readonly includeHeadlessLabels?: boolean
-  readonly isolateNodePath?: string
-  readonly skipRaster?: boolean
 }
 
 export interface RenderSceneResult {

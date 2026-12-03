@@ -1,8 +1,7 @@
 /** Bedrock JSON UI 两趟属性绑定求值：支持零拷贝原型链作用域、property_bag 与跨控件 view 绑定。 */
-import { isForbiddenKey, isRecord } from '../document/jsonc'
-import type { PreviewStateData } from '../pack/preview-state'
+import { isForbiddenKey, isRecord, type JsonUiRecord } from '../core'
+import type { PreviewStateData } from '../pack'
 import { evalCondition, evalExpression, pyTruthy } from '../templates'
-import type { JsonUiRecord } from '../types'
 
 const PROP_RE = /#[\w.]+/g
 const TRANSIENT_VISIBLE_RE =

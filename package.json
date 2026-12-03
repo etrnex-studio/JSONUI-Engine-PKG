@@ -5,13 +5,26 @@
   "author": "wuming233qwq <wuming233qwq@163.com>",
   "license": "MIT",
   "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "keywords": [
+    "minecraft",
+    "bedrock",
+    "json-ui",
+    "jsonui",
+    "renderer",
+    "netease",
+    "mcbe"
+  ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/etrnex-studio/JSONUI-Engine-PKG.git"
+    "url": "git+https://github.com/etrnex-studio/JSONUI-Engine-PKG.git"
   },
   "homepage": "https://github.com/etrnex-studio/JSONUI-Engine-PKG#readme",
   "bugs": {
     "url": "https://github.com/etrnex-studio/JSONUI-Engine-PKG/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "engines": {
     "node": ">=20.0.0"
@@ -35,7 +48,9 @@
     "test": "vitest run --passWithNoTests",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "pnpm format:check && pnpm typecheck && pnpm build && pnpm test"
+    "verify:pack": "node scripts/verify-pack.mjs",
+    "check": "pnpm format:check && pnpm typecheck && pnpm build && pnpm test",
+    "prepublishOnly": "pnpm check"
   },
   "dependencies": {
     "pngjs": "^7.0.0"

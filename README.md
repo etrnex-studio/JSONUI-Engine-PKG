@@ -18,16 +18,43 @@
 | 渲染宿主 | `createJsonUiEngineHost`、`JsonUiEngineHost`、`ANCHOR_FACTORS`、`RENDER_SCALE`                            |
 | 类型     | `AnchorName`、`ControlKind`、`EditableNode`、`NodeMutation`、`RenderSceneOptions`、`RenderSceneResult` 等 |
 
+## 安装
+
+```bash
+pnpm add @etrnex-studio/jsonui-engine
+```
+
 ## 开发与验证
 
 ```bash
 pnpm install
-pnpm typecheck
-pnpm build
-pnpm test
+pnpm check        # 格式检查、类型检查、构建、单元测试
+pnpm verify:pack  # 验证发布包（.tgz）内容与 ESM 入口导出
 ```
 
 涉及文件系统的测试在系统临时目录中生成夹具，结束后自动删除。
+
+## 发布到 npmjs
+
+### 首次发布（本地手动）
+
+```bash
+npm login --registry=https://registry.npmjs.org
+# 预发布版本建议显式指定 tag（例如 beta）；正式版省略 --tag 默认发到 latest
+npm publish --registry=https://registry.npmjs.org --access public --tag beta
+```
+
+发布前会自动触发 `prepublishOnly`（运行 `pnpm check`）确保 `dist/` 为最新且全部测试通过。
+
+### 后续自动发布（GitHub Actions）
+
+首次发布后，可在 [npmjs 包设置](https://www.npmjs.com/package/@etrnex-studio/jsonui-engine/access) 中配置 **Trusted Publisher（GitHub Actions）**：
+
+- **Repository owner**: `etrnex-studio`
+- **Repository name**: `JSONUI-Engine-PKG`
+- **Workflow filename**: `release.yml`
+
+配置完成后无需维护 `NPM_TOKEN`（也可改用仓库机密 `NPM_TOKEN`）。在 GitHub Actions 中手动触发 **Release** 工作流，填入目标版本号即可自动完成版本写入、跨平台 CI 校验、带 provenance 证明的 npm 发布与 GitHub Release 创建（可先勾选 `dry_run` 演练）。
 
 ## 许可证
 

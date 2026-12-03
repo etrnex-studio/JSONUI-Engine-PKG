@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # 发布流程（release.yml）写入版本号后，对那个提交调用同一套检查
+  workflow_call:
+    inputs:
+      ref:
+        description: 要检查的提交
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: 检查（${{ matrix.os }} · Node ${{ matrix.node }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: 22
+          - os: ubuntu-latest
+            node: 26
+          - os: windows-latest
+            node: 26
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      # 格式、类型、构建与单元测试
+      - run: pnpm check
+      # 打包产物自检：确认 .tgz 仅含 dist/LICENSE/README 且 ESM 入口可加载
+      - run: pnpm verify:pack

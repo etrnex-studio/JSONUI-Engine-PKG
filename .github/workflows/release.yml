@@ -1,0 +1,207 @@
+# 发布到 npmjs 并创建 GitHub Release：手动触发并填入目标版本号。
+# 流程：校验版本号与远端状态 →（非演练时）更新 package.json 并推送 → 复用 CI 全量检查 → 发布到 npmjs（带 provenance）→ 创建 GitHub Release 与 vX.Y.Z 标签。
+# 认证：优先支持 npm Trusted Publishing（OIDC，免长期密钥）；若配置了仓库机密 NPM_TOKEN 则自动使用令牌模式。
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 版本号，不带 v（例如 0.2.0 或 0.2.0-beta.1）
+        required: true
+        type: string
+      dist_tag:
+        description: npm dist-tag（auto：正式版用 latest，预发布自动取后缀如 beta）
+        required: true
+        default: auto
+        type: choice
+        options:
+          - auto
+          - latest
+          - beta
+          - next
+      dry_run:
+        description: 仅演练（跑完检查与 npm publish --dry-run，不提交、不发布）
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: 校验与写入版本号
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+      version: ${{ inputs.version }}
+      dist_tag: ${{ steps.validate.outputs.dist_tag }}
+      prerelease: ${{ steps.validate.outputs.prerelease }}
+    env:
+      VERSION: ${{ inputs.version }}
+      INPUT_TAG: ${{ inputs.dist_tag }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      TARGET_BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: 校验版本号、标签与 npm 冲突
+        id: validate
+        run: |
+          if ! printf '%s' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'; then
+            echo "::error::版本号格式不对（应为 X.Y.Z 或 X.Y.Z-beta.1）：$VERSION"
+            exit 1
+          fi
+
+          prerelease=false
+          case "$VERSION" in *-*) prerelease=true ;; esac
+
+          if [ "$INPUT_TAG" = "auto" ]; then
+            if [ "$prerelease" = "true" ]; then
+              # 例如 0.2.0-beta.1 -> beta，0.2.0-rc.1 -> rc
+              suffix="${VERSION#*-}"
+              dist_tag="${suffix%%.*}"
+              dist_tag="${dist_tag%%-*}"
+              if [ -z "$dist_tag" ]; then
+                dist_tag="next"
+              fi
+            else
+              dist_tag="latest"
+            fi
+          else
+            dist_tag="$INPUT_TAG"
+          fi
+
+          if [ "$DRY_RUN" != "true" ]; then
+            if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" > /dev/null 2>&1; then
+              echo "::error::标签 v$VERSION 已存在"
+              exit 1
+            fi
+            pkg_name=$(node -p "require('./package.json').name")
+            if npm view "${pkg_name}@${VERSION}" version --registry=https://registry.npmjs.org > /dev/null 2>&1; then
+              echo "::error::npmjs 上已存在 ${pkg_name}@${VERSION}"
+              exit 1
+            fi
+          fi
+
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$dist_tag" >> "$GITHUB_OUTPUT"
+          echo "准备发布版本：$VERSION（dist-tag=$dist_tag，prerelease=$prerelease，dry_run=$DRY_RUN）"
+
+      - name: 写入版本号并推送
+        id: commit
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "演练模式：跳过写入版本号与推送"
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          node -e '
+            const fs = require("node:fs")
+            const text = fs.readFileSync("package.json", "utf8")
+            const next = text.replace(/^(\s*"version":\s*)"[^"]*"/m, `$1"${process.env.VERSION}"`)
+            if (next !== text) fs.writeFileSync("package.json", next)
+          '
+
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "chore(release): 发布 v$VERSION [skip ci]"
+            git push origin "HEAD:refs/heads/$TARGET_BRANCH"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: 检查
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+
+  publish:
+    name: 发布到 npmjs 与 GitHub Release
+    needs: [prepare, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      DIST_TAG: ${{ needs.prepare.outputs.dist_tag }}
+      PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      SHA: ${{ needs.prepare.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - uses: pnpm/action-setup@v6
+
+      # 不在此处配置 registry-url，避免未设置 NPM_TOKEN 时向 .npmrc 写入空的 _authToken 干扰 npm OIDC Trusted Publishing
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 演练模式同步临时版本号
+        if: inputs.dry_run == true
+        run: |
+          node -e '
+            const fs = require("node:fs")
+            const text = fs.readFileSync("package.json", "utf8")
+            const next = text.replace(/^(\s*"version":\s*)"[^"]*"/m, `$1"${process.env.VERSION}"`)
+            if (next !== text) fs.writeFileSync("package.json", next)
+          '
+
+      - name: 发布到 npmjs
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            npm publish --dry-run --registry=https://registry.npmjs.org --access public --tag "$DIST_TAG"
+            exit 0
+          fi
+
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "使用 NPM_TOKEN 令牌模式发布（附带 provenance）"
+            tmp_npmrc="${RUNNER_TEMP}/.npmrc"
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$tmp_npmrc"
+            chmod 600 "$tmp_npmrc"
+            NPM_CONFIG_USERCONFIG="$tmp_npmrc" npm publish --registry=https://registry.npmjs.org --provenance --access public --tag "$DIST_TAG"
+            rm -f "$tmp_npmrc"
+          else
+            echo "未配置 NPM_TOKEN，使用 npm Trusted Publishing（OIDC）模式发布"
+            npm publish --registry=https://registry.npmjs.org --provenance --access public --tag "$DIST_TAG"
+          fi
+
+      - name: 创建 GitHub Release 与标签
+        if: inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          args=(release create "v$VERSION" --target "$SHA" --title "v$VERSION" --generate-notes)
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          gh "${args[@]}"
